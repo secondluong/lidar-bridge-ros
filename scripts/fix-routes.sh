@@ -1,5 +1,5 @@
 #!/bin/bash
-# Split Pi routing: L2 via eth0 /32, MyView via wlan0 /32.
+# Split Pi routing: Lidar via eth0 /32, MyView via wlan0 /32.
 # Also lowers wlan0 /24 priority over eth0 /24 when both exist.
 
 set -euo pipefail
@@ -58,7 +58,7 @@ myview_host() {
   echo "${MYVIEW_URL}" | sed -E 's|^wss?://([^:/]+).*|\1|'
 }
 
-l2_route_ready=false
+lidar_route_ready=false
 myview_route_ready=false
 _last_fix_routes_msg=""
 
@@ -77,13 +77,13 @@ if [ -n "${LAN_IF}" ] && iface_has_ipv4 "${LAN_IF}"; then
   route_replace "${LAN_SUBNET}" "${LAN_IF}" 100
 fi
 
-# When L2 link is up: drop eth0 /24 (steals MyView traffic) and pin L2 to /32.
+# When Lidar link is up: drop eth0 /24 (steals MyView traffic) and pin Lidar to /32.
 if iface_exists "${LIDAR_IF}" && iface_has_pc_ip "${LIDAR_IF}"; then
   route_delete "${LAN_SUBNET}" "${LIDAR_IF}"
   route_delete "${LAN_SUBNET}" "${LIDAR_IF}" 200
   route_delete "${LIDAR_IP}" "${LIDAR_IF}" 200
   route_replace "${LIDAR_IP}/32" "${LIDAR_IF}" 50
-  l2_route_ok "${LIDAR_IP}" "${LIDAR_IF}" && l2_route_ready=true
+  lidar_route_ok "${LIDAR_IP}" "${LIDAR_IF}" && lidar_route_ready=true
 fi
 
 if [ -n "${host:-}" ] && [ "${host}" != "${MYVIEW_URL}" ] && [ -n "${LAN_IF}" ]; then
@@ -99,8 +99,8 @@ if [ "${VERBOSE}" = "true" ] && [ -n "${host:-}" ]; then
   _ip route get "${LIDAR_IP}" 2>/dev/null | sed 's/^/[fix-routes] route-get /' || true
 fi
 
-if [ "${l2_route_ready}" = "true" ] && { [ -z "${host:-}" ] || [ "${myview_route_ready}" = "true" ]; }; then
-  fix_routes_log "[fix-routes] ok  L2=${LIDAR_IP}@${LIDAR_IF}  MyView=${host:-n/a}@${LAN_IF:-n/a}"
+if [ "${lidar_route_ready}" = "true" ] && { [ -z "${host:-}" ] || [ "${myview_route_ready}" = "true" ]; }; then
+  fix_routes_log "[fix-routes] ok  Lidar=${LIDAR_IP}@${LIDAR_IF}  MyView=${host:-n/a}@${LAN_IF:-n/a}"
 elif [ -n "${LAN_IF}" ] || iface_exists "${LIDAR_IF}"; then
-  fix_routes_log "[fix-routes] partial  MyView=${host:-n/a}@${LAN_IF:-n/a}  L2=${LIDAR_IP}@${LIDAR_IF}"
+  fix_routes_log "[fix-routes] partial  MyView=${host:-n/a}@${LAN_IF:-n/a}  Lidar=${LIDAR_IP}@${LIDAR_IF}"
 fi

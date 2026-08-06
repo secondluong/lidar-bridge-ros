@@ -1,4 +1,4 @@
-# Pi5 + L2 直连拓扑：使用 host 网络，UDP 不经 Docker NAT。
+# Pi5 + Mid-360(s) 直连拓扑：使用 host 网络，UDP 不经 Docker NAT。
 # MyView 调度机在另一台机器上，通过 MYVIEW_SERVER_URL 连接。
 
 services:
@@ -9,8 +9,9 @@ services:
       # Override repo URLs with a mirror, or set GIT_SSL_NO_VERIFY=1, when the
       # build host can't verify github's TLS cert (see .env.example / README).
       args:
-        UNILIDAR_SDK2_REPO: ${UNILIDAR_SDK2_REPO:-https://github.com/unitreerobotics/unilidar_sdk2.git}
-        POINT_LIO_REPO: ${POINT_LIO_REPO:-https://github.com/unitreerobotics/point_lio_unilidar.git}
+        LIVOX_SDK2_REPO: ${LIVOX_SDK2_REPO:-https://github.com/Livox-SDK/Livox-SDK2.git}
+        LIVOX_DRIVER2_REPO: ${LIVOX_DRIVER2_REPO:-https://github.com/Livox-SDK/livox_ros_driver2.git}
+        POINT_LIO_REPO: ${POINT_LIO_REPO:-https://github.com/hku-mars/Point-LIO.git}
         GIT_SSL_NO_VERIFY: ${GIT_SSL_NO_VERIFY:-0}
     image: myview/lidar-bridge-ros:latest
     container_name: myview-lidar-bridge-ros

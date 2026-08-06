@@ -2,18 +2,23 @@
 # Safe WiFi reconnect watchdog for Pi5.
 #
 # Does NOT rewrite netplan/NM profiles, change IPs, restart NetworkManager,
-# or toggle nmcli networking. Only re-activates the existing connection.
+# or toggle nmcli networking. Only re-activates an existing connection.
 #
+# This Pi carries two known WiFi profiles (same wlan0 IP on purpose, so no
+# other config needs to change when moving between them):
+#   - office: CU_LONGQR_5G          (has internet, used for debugging)
+#   - on-site mesh: mesh_mid_ap     (fixed, no internet, deployment network)
 # Fixed (do not change unless user explicitly requests):
-#   wlan0 IP: 192.168.1.61
-#   preferred connection: CU_LONGQR_5G
+#   wlan0 IP: 192.168.1.60 (both networks)
 
 set -uo pipefail
 
 IFACE="wlan0"
-EXPECT_IP="192.168.1.61"
-# Preferred NM connection; resolve_conn() falls back if renamed.
-CONN_NAME="CU_LONGQR_5G"
+EXPECT_IP="192.168.1.60"
+# Known NM connection names, in fallback preference order. resolve_conn()
+# only uses these if `nmcli device connect` (which lets NM auto-pick from
+# any autoconnect-enabled profile matching a visible SSID) doesn't work.
+KNOWN_CONNS=("CU_LONGQR_5G" "netplan-wlan0-CU_LONGQR_5G" "mesh_mid_ap")
 STATE_DIR="/run/wifi-reconnect-watchdog"
 STREAK_FILE="${STATE_DIR}/fail_streak"
 COOLDOWN_FILE="${STATE_DIR}/cooldown_until"
@@ -99,63 +104,24 @@ disable_powersave() {
     || true
 }
 
-# Pick an existing WiFi connection: active on IFACE, then preferred names, then any wifi.
+# Active connection on IFACE right now, if any (informational/logging only).
 resolve_conn() {
-  local c
-  c=$(nmcli -t -f NAME,DEVICE connection show --active 2>/dev/null \
-    | awk -F: -v d="${IFACE}" '$2 == d { print $1; exit }')
-  if [ -n "${c}" ]; then
-    echo "${c}"
-    return 0
-  fi
-  for c in "${CONN_NAME}" "CU_LONGQR_5G" "netplan-wlan0-CU_LONGQR_5G"; do
-    if nmcli -g NAME connection show "${c}" >/dev/null 2>&1; then
-      echo "${c}"
-      return 0
-    fi
-  done
-  c=$(nmcli -t -f NAME,TYPE connection show 2>/dev/null \
-    | awk -F: '$2 == "802-11-wireless" || $2 == "wifi" { print $1; exit }')
-  if [ -n "${c}" ]; then
-    echo "${c}"
-    return 0
-  fi
-  return 1
+  nmcli -t -f NAME,DEVICE connection show --active 2>/dev/null \
+    | awk -F: -v d="${IFACE}" '$2 == d { print $1; exit }'
 }
 
 recover() {
   local conn
   conn="$(resolve_conn || true)"
-  if [ -z "${conn}" ]; then
-    log "recover: FAILED (no WiFi connection profile found)"
-    set_cooldown
-    return 1
-  fi
-
-  log "recover: starting (conn=${conn} ip=${EXPECT_IP})"
+  log "recover: starting (active-conn=${conn:-none} ip=${EXPECT_IP})"
   disable_powersave
 
+  # Primary strategy: let NM pick from ANY autoconnect-enabled profile that
+  # matches a currently visible SSID (office CU_LONGQR_5G vs on-site
+  # mesh_mid_ap -- whichever one the Pi is physically near). This avoids
+  # hardcoding "the" network name, which matters once >1 profile exists.
   if command -v nmcli >/dev/null 2>&1; then
-    nmcli connection up "${conn}" >>"${LOG_FILE}" 2>&1 || true
-  fi
-
-  sleep "${POST_UP_WAIT_S}"
-
-  if wifi_healthy; then
-    log "recover: OK after connection up"
-    write_streak 0
-    set_cooldown
-    return 0
-  fi
-
-  log "recover: still unhealthy �� nmcli connection up ${conn} (retry) / device connect ${IFACE}"
-  if command -v nmcli >/dev/null 2>&1; then
-    nmcli connection up "${conn}" >>"${LOG_FILE}" 2>&1 || true
-    sleep 5
-    if ! wifi_healthy; then
-      # Prefer named profile over bare device connect (needs AP path otherwise).
-      nmcli device connect "${IFACE}" >>"${LOG_FILE}" 2>&1 || true
-    fi
+    nmcli device connect "${IFACE}" >>"${LOG_FILE}" 2>&1 || true
   fi
 
   sleep "${POST_UP_WAIT_S}"
@@ -163,13 +129,34 @@ recover() {
   if wifi_healthy; then
     log "recover: OK after device connect"
     write_streak 0
+    set_cooldown
+    return 0
+  fi
+
+  log "recover: still unhealthy -- trying known profiles by name: ${KNOWN_CONNS[*]}"
+  if command -v nmcli >/dev/null 2>&1; then
+    local c
+    for c in "${KNOWN_CONNS[@]}"; do
+      if nmcli -g NAME connection show "${c}" >/dev/null 2>&1; then
+        nmcli connection up "${c}" >>"${LOG_FILE}" 2>&1 || true
+        sleep 5
+        wifi_healthy && break
+      fi
+    done
+  fi
+
+  sleep "${POST_UP_WAIT_S}"
+
+  if wifi_healthy; then
+    log "recover: OK after trying known profiles"
+    write_streak 0
   else
     log "recover: FAILED (will retry after cooldown; no NM restart)"
   fi
   set_cooldown
 }
 
-# ���� main ����������������������������������������������������������������������������������������������������������������������������������������
+# ---- main ----------------------------------------------------------------
 
 if in_cooldown; then
   exit 0

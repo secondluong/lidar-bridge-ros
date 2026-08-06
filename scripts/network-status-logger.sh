@@ -4,7 +4,11 @@
 # - On change or WiFi unhealthy: EVENT + REASON (why it failed) + recent NM logs
 # Does NOT modify network config.
 #
-# Expected: wlan0=192.168.1.61  eth0=192.168.1.2
+# This Pi carries two known WiFi profiles sharing the same wlan0 IP:
+#   - office: CU_LONGQR_5G          (has internet, used for debugging)
+#   - on-site mesh: mesh_mid_ap     (fixed, no internet, deployment network)
+#
+# Expected: wlan0=192.168.1.60  eth0=192.168.1.2
 #   grep EVENT  /var/log/network-status.log
 #   grep REASON /var/log/network-status.log
 #   grep NMLOG  /var/log/network-status.log
@@ -17,10 +21,15 @@ set -uo pipefail
 LOG_FILE="${LOG_FILE:-/var/log/network-status.log}"
 STATE_FILE="${STATE_FILE:-/run/network-status-logger/last.state}"
 MAX_BYTES="${MAX_BYTES:-2097152}"
-EXPECT_WLAN_IP="192.168.1.61"
+EXPECT_WLAN_IP="192.168.1.60"
 EXPECT_ETH_IP="192.168.1.2"
-WLAN_CONN="CU_LONGQR_5G"
+# Any of these SSIDs / NM connection names counts as healthy (not "wrong network").
+KNOWN_WLAN_SSIDS=("CU_LONGQR_5G" "mesh_mid_ap")
+KNOWN_WLAN_CONNS=("CU_LONGQR_5G" "netplan-wlan0-CU_LONGQR_5G" "mesh_mid_ap")
 ETH_CONN="Wired connection 1"
+# Reachability target instead of "the gateway" -- MyView is fixed at this IP
+# on BOTH known networks, so it's a meaningful health signal in either place.
+MYVIEW_REF_IP="192.168.1.100"
 
 mkdir -p "$(dirname "${STATE_FILE}")" 2>/dev/null || true
 
@@ -76,8 +85,18 @@ wifi_signal() {
   iw dev wlan0 link 2>/dev/null | awk '/signal:/ { print $2 $3; exit }' || true
 }
 
-gw_ping_ok() {
-  ping -c 1 -W 1 -I wlan0 192.168.1.1 >/dev/null 2>&1
+myview_ping_ok() {
+  ping -c 1 -W 1 -I wlan0 "${MYVIEW_REF_IP}" >/dev/null 2>&1
+}
+
+in_list() {
+  local needle="$1"
+  shift
+  local item
+  for item in "$@"; do
+    [ "${item}" = "${needle}" ] && return 0
+  done
+  return 1
 }
 
 recent_nm_hints() {
@@ -97,10 +116,16 @@ diagnose_wlan() {
     connecting*) reasons+=("nm_still_${nm_state// /_}") ;;
   esac
 
-  if ! conn_exists "${WLAN_CONN}"; then
-    reasons+=("profile_missing:${WLAN_CONN}")
-  elif [ -n "${nm_conn}" ] && [ "${nm_conn}" != "--" ] && [ "${nm_conn}" != "${WLAN_CONN}" ] && [ "${nm_conn}" != "" ]; then
-    reasons+=("unexpected_conn:${nm_conn}")
+  if ! in_list "${nm_conn}" "${KNOWN_WLAN_CONNS[@]}"; then
+    local any_known_exists=no c
+    for c in "${KNOWN_WLAN_CONNS[@]}"; do
+      conn_exists "${c}" && any_known_exists=yes
+    done
+    if [ "${any_known_exists}" = "no" ]; then
+      reasons+=("profile_missing:${KNOWN_WLAN_CONNS[*]}")
+    elif [ -n "${nm_conn}" ] && [ "${nm_conn}" != "--" ] && [ "${nm_conn}" != "" ]; then
+      reasons+=("unexpected_conn:${nm_conn}")
+    fi
   fi
 
   local ap ssid
@@ -108,7 +133,7 @@ diagnose_wlan() {
   ssid="$(wifi_ssid)"
   if [ -z "${ap}" ]; then
     reasons+=("not_associated(AP_off_or_signal_or_password)")
-  elif [ -n "${ssid}" ] && [ "${ssid}" != "CU_LONGQR_5G" ]; then
+  elif [ -n "${ssid}" ] && ! in_list "${ssid}" "${KNOWN_WLAN_SSIDS[@]}"; then
     reasons+=("wrong_ssid:${ssid}")
   fi
 
@@ -118,8 +143,8 @@ diagnose_wlan() {
     reasons+=("wrong_ip:${ip}_want_${EXPECT_WLAN_IP}")
   fi
 
-  if [ "${ip}" != "-" ] && [ -n "${ip}" ] && ! gw_ping_ok; then
-    reasons+=("gateway_unreachable")
+  if [ "${ip}" != "-" ] && [ -n "${ip}" ] && ! myview_ping_ok; then
+    reasons+=("myview_unreachable:${MYVIEW_REF_IP}")
   fi
 
   if tail -n 40 /var/log/wifi-reconnect-watchdog.log 2>/dev/null \
@@ -182,14 +207,14 @@ eth_nm_state="${eth_nm_raw%%|*}"
 ssid="$(wifi_ssid)"; ssid="${ssid:--}"
 ap="$(wifi_ap)"; ap="${ap:--}"
 sig="$(wifi_signal)"; sig="${sig:--}"
-if gw_ping_ok; then gw=yes; else gw=no; fi
+if myview_ping_ok; then myview_ok=yes; else myview_ok=no; fi
 
 wlan_ok=no
 eth_ok=no
-[ "${wlan_ip}" = "${EXPECT_WLAN_IP}" ] && [ "${wlan_op}" = "up" ] && [ "${gw}" = "yes" ] && wlan_ok=yes
+[ "${wlan_ip}" = "${EXPECT_WLAN_IP}" ] && [ "${wlan_op}" = "up" ] && [ "${myview_ok}" = "yes" ] && wlan_ok=yes
 [ "${eth_ip}" = "${EXPECT_ETH_IP}" ] && [ "${eth_car}" = "1" ] && eth_ok=yes
 
-line="wlan_ip=${wlan_ip} wlan_ok=${wlan_ok} op=${wlan_op} nm=${wlan_nm_raw} ssid=${ssid} ap=${ap} sig=${sig} gw=${gw} | eth_ip=${eth_ip} eth_ok=${eth_ok} op=${eth_op} car=${eth_car} nm=${eth_nm_raw}"
+line="wlan_ip=${wlan_ip} wlan_ok=${wlan_ok} op=${wlan_op} nm=${wlan_nm_raw} ssid=${ssid} ap=${ap} sig=${sig} myview=${myview_ok} | eth_ip=${eth_ip} eth_ok=${eth_ok} op=${eth_op} car=${eth_car} nm=${eth_nm_raw}"
 
 state_now="wlan:${wlan_ip}:${wlan_ok}:${wlan_op}:${wlan_nm_raw}|eth:${eth_ip}:${eth_ok}:${eth_op}:${eth_car}:${eth_nm_raw}"
 state_prev=""

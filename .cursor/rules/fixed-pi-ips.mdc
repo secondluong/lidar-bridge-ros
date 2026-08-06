@@ -1,5 +1,5 @@
 ---
-description: Fixed Pi5 LAN IPs — do not change without explicit user request
+description: Fixed Pi5 LAN IPs -- do not change without explicit user request
 alwaysApply: true
 ---
 
@@ -9,16 +9,49 @@ Do **not** change these addresses unless the user explicitly asks:
 
 | Interface | Role | Fixed IP | NM connection |
 |-----------|------|----------|---------------|
-| `eth0` | L2 lidar link | `192.168.1.2/24` | `Wired connection 1` (`never-default`) |
-| `wlan0` | LAN / MyView | `192.168.1.61/24` | `CU_LONGQR_5G` |
-| L2 device | Unitree lidar | `192.168.1.62` (default) | — |
-| MyView PC | Scheduler | usually `192.168.1.100` (`.env` `MYVIEW_SERVER_URL`) | — |
+| `eth0` | Lidar link | `192.168.1.2/24` | `Wired connection 1` (`never-default`) |
+| `wlan0` | LAN / MyView | `192.168.1.60/24` (same IP on both known WiFi networks below) | see below |
+| Lidar device | Livox Mid-360s | `192.168.1.108` (`.env` `LIDAR_IP`; last two digits = SN suffix) | -- |
+| MyView PC | Scheduler | `192.168.1.100` (`.env` `MYVIEW_SERVER_URL`; same on both known WiFi networks) | -- |
 
-Related env: `PC_IP=192.168.1.2` (means Pi eth0 as seen by L2, not the WiFi IP).
+Related env: `PC_IP=192.168.1.2` (means Pi eth0 as seen by the lidar, not the WiFi IP).
+
+## Two known wlan0 networks (deliberately same subnet/IP scheme)
+
+This Pi travels between two fixed environments. Both were set up with the *same*
+`192.168.1.0/24` addressing (Pi `.60`, MyView `.100`) on purpose, specifically so that
+switching networks requires **zero `.env` changes** -- only the wlan0 association differs.
+Both NM connection profiles exist simultaneously on the Pi with `autoconnect: yes`, so
+NetworkManager auto-joins whichever SSID is physically in range (no manual switch needed
+in the common case; `wifi-reconnect-watchdog.sh` picks between them via `nmcli device
+connect wlan0` if the link drops).
+
+| Profile (NM connection name) | SSID | Has internet? | Purpose |
+|---|---|---|---|
+| `netplan-wlan0-CU_LONGQR_5G` | `CU_LONGQR_5G` | Yes | Office/debug network |
+| `mesh_mid_ap` | `mesh_mid_ap` | No | Fixed on-site deployment network (self-organized mesh) |
+
+`mesh_mid_ap` has no `ipv4.gateway`/DNS set (the network has no internet; MyView/Lidar
+reachability is same-subnet direct, no gateway needed). Do not add a gateway to it unless
+the user says the on-site network actually provides routing they want used.
+
+Do not delete either profile, rename them, or change their SSID/PSK/IP without the user
+explicitly asking. Use `nmcli connection show <name>` to inspect; never hand-edit
+`/etc/NetworkManager/system-connections/*` directly.
+
+Note: the physical unit on this Pi identifies itself as dev_type=35 (`Mid360s`, the newer
+variant), not the older `MID360` (dev_type=9) -- confirmed by decoding its raw UDP discovery
+reply with tcpdump. `entrypoint.sh` generates `/tmp/MID360_config.json` with the top-level
+key `"Mid360s"` and the array-form `host_net_info` (with `host_ip`) accordingly; using the
+`"MID360"` key / object-form schema against this unit causes the SDK handshake to silently
+never complete (device keeps re-broadcasting, no point cloud/IMU ever flows). If you swap in
+an original Mid-360, switch that key/schema back -- see the comment above the JSON heredoc in
+`entrypoint.sh`.
 
 Authoritative config: NetworkManager `system-connections` only.
 Keep cloud-init network disabled (`/etc/cloud/cloud.cfg.d/99-disable-network-config.cfg`).
 Do not put static IPs back into `dhcpcd.conf`.
-WiFi watchdog must prefer `CU_LONGQR_5G`, not `netplan-wlan0-*`.
+WiFi watchdog/logger treat `CU_LONGQR_5G` and `mesh_mid_ap` as equally valid -- see
+`scripts/wifi-reconnect-watchdog.sh` / `scripts/network-status-logger.sh`.
 
 Do not rewrite host NetworkManager / netplan / dhcpcd for WiFi hardening unless the user explicitly requests it and accepts downtime risk.

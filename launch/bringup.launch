@@ -1,30 +1,47 @@
 <launch>
   <!--
-    Upstream Unitree ROS stack — algorithm nodes unchanged; launch params
-    match point_lio_unilidar/launch/mapping_unilidar_l2.launch verbatim.
+    Livox Mid-360 / Mid-360s stack — algorithm nodes unchanged from
+    upstream; launch params mirror livox_ros_driver2's msg_MID360s.launch
+    + Point-LIO's mapping_avia.launch (closest upstream reference for a
+    Livox non-repetitive scanner).
 
     The MyView relay is NOT included here (see entrypoint.sh).
 
     Pipeline:
-      unitree_lidar_ros            → /unilidar/cloud  (PointCloud2)
-                                    → /unilidar/imu    (Imu)
-      point_lio_unilidar (LIO)     → /pointlio/odom   (nav_msgs/Odometry)
-                                    → /pointlio/path
-                                    → /pointlio/cloud_registered_body
+      livox_ros_driver2  (CustomMsg xfer_format) → /livox/lidar (CustomMsg)
+                                                  → /livox/imu   (Imu)
+      point_lio (LIO)                            → /aft_mapped_to_init (nav_msgs/Odometry)
+                                                  → /path
+                                                  → /cloud_registered        (world frame)
+                                                  → /cloud_registered_body   (body frame)
+
+    user_config_path points at /tmp/MID360_config.json, generated at
+    container start by entrypoint.sh from LIDAR_IP / PC_IP so the image
+    itself never bakes in a specific device's network config.
   -->
 
-  <!-- ── unitree_lidar_ros (driver) ──────────────────────────────── -->
-  <node pkg="unitree_lidar_ros" type="unitree_lidar_ros_node"
-        name="unitree_lidar_ros_node" respawn="true" output="screen">
-    <rosparam command="load" file="$(find unitree_lidar_ros)/config/config.yaml"/>
-  </node>
+  <!-- ── livox_ros_driver2 ───────────────────────────────────────────── -->
+  <param name="xfer_format" value="1"/>                 <!-- 0: PointCloud2, 1: Livox CustomMsg (required by Point-LIO's AVIA-family preprocess path) -->
+  <param name="multi_topic" value="0"/>                 <!-- single lidar: one shared /livox/lidar + /livox/imu topic pair -->
+  <param name="data_src" value="0"/>                    <!-- 0: live lidar -->
+  <param name="publish_freq" type="double" value="10.0"/>
+  <param name="output_data_type" value="0"/>
+  <param name="cmdline_str" type="string" value="100000000000000"/>  <!-- unused: lidar_configs in MID360_config.json selects the device by IP -->
+  <param name="user_config_path" type="string" value="/tmp/MID360_config.json"/>
+  <param name="frame_id" type="string" value="livox_frame"/>
+  <param name="enable_lidar_bag" type="bool" value="false"/>
+  <param name="enable_imu_bag" type="bool" value="false"/>
 
-  <!-- ── point_lio_unilidar (LIO) ────────────────────────────────── -->
-  <!-- Params below mirror mapping_unilidar_l2.launch (required for stable odom). -->
-  <node pkg="point_lio_unilidar" type="pointlio_mapping"
+  <node name="livox_lidar_publisher2" pkg="livox_ros_driver2"
+        type="livox_ros_driver2_node" respawn="true" output="screen"/>
+
+  <!-- ── point_lio (LIO) ─────────────────────────────────────────────── -->
+  <node pkg="point_lio" type="pointlio_mapping"
         name="laserMapping" output="screen" respawn="true" respawn_delay="2">
-    <rosparam command="load"
-              file="$(find point_lio_unilidar)/config/unilidar_l2.yaml"/>
+    <!-- hku-mars/Point-LIO ships avia/horizon/ouster64/velody16 configs but
+         not one for Mid-360, so we keep our own tuned copy alongside the
+         relay/entrypoint instead of patching it into the upstream package. -->
+    <rosparam command="load" file="/opt/myview-relay/config/mid360.yaml"/>
 
     <param name="use_imu_as_input" type="bool" value="0"/>
     <param name="prop_at_freq_of_imu" type="bool" value="1"/>

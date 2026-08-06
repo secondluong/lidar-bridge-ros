@@ -92,7 +92,7 @@ route_dev_for() {
   _ip route get "${host}" 2>/dev/null | awk '/ dev / { for (i = 1; i <= NF; i++) if ($i == "dev") { print $(i + 1); exit } }'
 }
 
-l2_route_ok() {
+lidar_route_ok() {
   local lidar_ip="${1:-${LIDAR_IP:-192.168.1.62}}"
   local lidar_if="${2:-${LIDAR_INTERFACE:-eth0}}"
   local dev
