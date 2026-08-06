@@ -43,14 +43,14 @@ static ip_address=192.168.1.2/24
 | NM connection | SSID | 是否有公网 |
 |---|---|---|
 | `netplan-wlan0-CU_LONGQR_5G` | `CU_LONGQR_5G` | 有（调试用） |
-| `mesh_mid_ap` | `mesh_mid_ap` | 无（现场固定网络） |
+| `mesh60` | `mesh60` | 无（现场固定网络） |
 
 两个 profile 都设了 `autoconnect: yes`，所以**大多数情况下不需要手动切换**——把 Pi 带到哪个 SSID 的信号范围内，NetworkManager 会自动认出并连接对应网络。
 
 如果要强制手动切换（比如两个 SSID 信号都收得到，或者要排障）：
 
 ```bash
-sudo nmcli connection up mesh_mid_ap      # 切到现场自组网
+sudo nmcli connection up mesh60           # 切到现场自组网
 sudo nmcli connection up netplan-wlan0-CU_LONGQR_5G   # 切回公司网
 ```
 

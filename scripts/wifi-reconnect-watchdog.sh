@@ -7,7 +7,7 @@
 # This Pi carries two known WiFi profiles (same wlan0 IP on purpose, so no
 # other config needs to change when moving between them):
 #   - office: CU_LONGQR_5G          (has internet, used for debugging)
-#   - on-site mesh: mesh_mid_ap     (fixed, no internet, deployment network)
+#   - on-site mesh: mesh60          (fixed, no internet, deployment network)
 # Fixed (do not change unless user explicitly requests):
 #   wlan0 IP: 192.168.1.60 (both networks)
 
@@ -18,7 +18,7 @@ EXPECT_IP="192.168.1.60"
 # Known NM connection names, in fallback preference order. resolve_conn()
 # only uses these if `nmcli device connect` (which lets NM auto-pick from
 # any autoconnect-enabled profile matching a visible SSID) doesn't work.
-KNOWN_CONNS=("CU_LONGQR_5G" "netplan-wlan0-CU_LONGQR_5G" "mesh_mid_ap")
+KNOWN_CONNS=("CU_LONGQR_5G" "netplan-wlan0-CU_LONGQR_5G" "mesh60")
 STATE_DIR="/run/wifi-reconnect-watchdog"
 STREAK_FILE="${STATE_DIR}/fail_streak"
 COOLDOWN_FILE="${STATE_DIR}/cooldown_until"
@@ -118,7 +118,7 @@ recover() {
 
   # Primary strategy: let NM pick from ANY autoconnect-enabled profile that
   # matches a currently visible SSID (office CU_LONGQR_5G vs on-site
-  # mesh_mid_ap -- whichever one the Pi is physically near). This avoids
+  # mesh60 -- whichever one the Pi is physically near). This avoids
   # hardcoding "the" network name, which matters once >1 profile exists.
   if command -v nmcli >/dev/null 2>&1; then
     nmcli device connect "${IFACE}" >>"${LOG_FILE}" 2>&1 || true

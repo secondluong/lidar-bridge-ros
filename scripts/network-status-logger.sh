@@ -6,7 +6,7 @@
 #
 # This Pi carries two known WiFi profiles sharing the same wlan0 IP:
 #   - office: CU_LONGQR_5G          (has internet, used for debugging)
-#   - on-site mesh: mesh_mid_ap     (fixed, no internet, deployment network)
+#   - on-site mesh: mesh60          (fixed, no internet, deployment network)
 #
 # Expected: wlan0=192.168.1.60  eth0=192.168.1.2
 #   grep EVENT  /var/log/network-status.log
@@ -24,8 +24,8 @@ MAX_BYTES="${MAX_BYTES:-2097152}"
 EXPECT_WLAN_IP="192.168.1.60"
 EXPECT_ETH_IP="192.168.1.2"
 # Any of these SSIDs / NM connection names counts as healthy (not "wrong network").
-KNOWN_WLAN_SSIDS=("CU_LONGQR_5G" "mesh_mid_ap")
-KNOWN_WLAN_CONNS=("CU_LONGQR_5G" "netplan-wlan0-CU_LONGQR_5G" "mesh_mid_ap")
+KNOWN_WLAN_SSIDS=("CU_LONGQR_5G" "mesh60")
+KNOWN_WLAN_CONNS=("CU_LONGQR_5G" "netplan-wlan0-CU_LONGQR_5G" "mesh60")
 ETH_CONN="Wired connection 1"
 # Reachability target instead of "the gateway" -- MyView is fixed at this IP
 # on BOTH known networks, so it's a meaningful health signal in either place.

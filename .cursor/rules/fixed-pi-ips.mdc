@@ -29,9 +29,9 @@ connect wlan0` if the link drops).
 | Profile (NM connection name) | SSID | Has internet? | Purpose |
 |---|---|---|---|
 | `netplan-wlan0-CU_LONGQR_5G` | `CU_LONGQR_5G` | Yes | Office/debug network |
-| `mesh_mid_ap` | `mesh_mid_ap` | No | Fixed on-site deployment network (self-organized mesh) |
+| `mesh60` | `mesh60` | No | Fixed on-site deployment network (self-organized mesh) |
 
-`mesh_mid_ap` has no `ipv4.gateway`/DNS set (the network has no internet; MyView/Lidar
+`mesh60` has no `ipv4.gateway`/DNS set (the network has no internet; MyView/Lidar
 reachability is same-subnet direct, no gateway needed). Do not add a gateway to it unless
 the user says the on-site network actually provides routing they want used.
 
@@ -51,7 +51,7 @@ an original Mid-360, switch that key/schema back -- see the comment above the JS
 Authoritative config: NetworkManager `system-connections` only.
 Keep cloud-init network disabled (`/etc/cloud/cloud.cfg.d/99-disable-network-config.cfg`).
 Do not put static IPs back into `dhcpcd.conf`.
-WiFi watchdog/logger treat `CU_LONGQR_5G` and `mesh_mid_ap` as equally valid -- see
+WiFi watchdog/logger treat `CU_LONGQR_5G` and `mesh60` as equally valid -- see
 `scripts/wifi-reconnect-watchdog.sh` / `scripts/network-status-logger.sh`.
 
 Do not rewrite host NetworkManager / netplan / dhcpcd for WiFi hardening unless the user explicitly requests it and accepts downtime risk.
